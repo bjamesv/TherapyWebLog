@@ -9,7 +9,13 @@
     .item, .typeRow { border: 1px solid #999; padding: 8px; margin: 10px 0; }
     .confirm, .manager, #sidePanel { display: none; }
     .small { font-size: 15px; }
-    .controls { display: flex; gap: 6px; flex-wrap: wrap; }
+    .controls {
+      display: inline-flex;
+      gap: 6px;
+      flex-wrap: nowrap;
+      vertical-align: middle;
+    }
+    .controls button { margin: 4px 0; }
     #quarterClock { font-family: monospace; }
     #sideTab { position: fixed; right: 0; top: 35%; z-index: 2; background: white; }
     #sidePanel {
@@ -212,13 +218,13 @@
         '<button onclick="openConfirm(\'' + t.id + '\')">Cross off ' +
         nameOf(t.id) + "</button>" +
         '<div class="confirm" id="confirm-' + t.id + '">' +
-        '<label>Recorded time:<br><input id="time-' + t.id +
-        '" type="text" size="18" value="' + fullTime(now) + '"></label><br>' +
-        '<div class="controls">' +
+        '<label>Recorded time: <input id="time-' + t.id +
+        '" type="text" size="18" value="' + fullTime(now) + '"></label> ' +
+        '<span class="controls">' +
         '<button type="button" onclick="adjustTime(\'' + t.id + '\',-5)">−5 min</button>' +
         '<button type="button" onclick="adjustTime(\'' + t.id + '\',5)">+5 min</button>' +
         '<button type="button" onclick="resetTime(\'' + t.id + '\')">Current time</button>' +
-        "</div>" +
+        "</span><br>" +
         '<button onclick="commit(\'' + t.id + '\')">Confirm and cross off</button> ' +
         '<button onclick="closeConfirm(\'' + t.id + '\')">Cancel</button></div></div>';
     }
