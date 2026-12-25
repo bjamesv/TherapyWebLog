@@ -10,6 +10,8 @@
       .confirm, .manager { display: none; margin-top: 8px; }
       .small { font-size: 15px; }
       .typeRow { border-top: 1px solid #999; padding: 8px 0; }
+      .timeControls { display: flex; gap: 6px; flex-wrap: wrap; }
+      #quarterClock { font-family: monospace; }
       #sideTab {
         position: fixed;
         right: 0;
@@ -32,12 +34,16 @@
         border: 1px solid #000;
         background: #fff;
       }
-      #sidePanel button, #sidePanel a { display: block; margin: 8px 0; font: inherit; }
+      #sidePanel button, #sidePanel a {
+        display: block;
+        margin: 8px 0;
+        font: inherit;
+      }
       #qrBox { margin-top: 10px; }
       #qrBox img, #qrBox canvas { max-width: 100%; height: auto; }
     </style>
     <script type="text/javascript" src="public/qrcode.min.js"></script>
-    </head>
+  </head>
   <body>
     <button id="sideTab" onclick="toggleSidePanel()">Export / Import</button>
     <div id="sidePanel">
@@ -54,23 +60,28 @@
       <div id="qrBox"></div>
       <div id="exportStatus" class="small"></div>
     </div>
+
     <h2>Event Ledger</h2>
     <p class="small">Times use your device’s local time. Projection: next 10 hours.</p>
+    <p class="small">Current time (last 15-minute mark): <span id="quarterClock"></span></p>
     <div id="optional"></div>
     <div id="items"></div>
     <h3>Next 10 hours</h3>
     <div id="projection"></div>
+
     <script type="text/javascript">
       (function () {
         var KEY = "prs350-ledger-v1";
         var COOKIE_MAX_LENGTH = 3800;
         var IDS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
+
         /* Seed values for the original types. Used only when config has no entry. */
         var DEFAULTS = {
           A: { hours: 4, optional: false },
           B: { hours: 6, optional: false },
           C: { hours: 6, optional: true }
         };
+
         /* Shape: { last: {id: ms}, config: {id: {name, hours, optional, enabled}} }.
            Old fields (names, enabledC) are read as fallbacks in getType only. */
         var data = { last: {}, config: {} };
@@ -178,7 +189,8 @@
             (id == "C" ? !!data.enabledC : true);
           return {
             id: id,
-            name: typeof c.name == "string" ? c.name : (typeof oldNames[id] == "string" ? oldNames[id] : ""),
+            name: typeof c.name == "string" ? c.name :
+              (typeof oldNames[id] == "string" ? oldNames[id] : ""),
             hours: validHours(c.hours) ? c.hours : base.hours,
             optional: typeof c.optional == "boolean" ? c.optional : !!base.optional,
             enabled: enabled
@@ -190,7 +202,12 @@
           update(function () {
             var t = getType(id), k;
             for (k in patch) t[k] = patch[k];
-            data.config[id] = { name: t.name, hours: t.hours, optional: t.optional, enabled: t.enabled };
+            data.config[id] = {
+              name: t.name,
+              hours: t.hours,
+              optional: t.optional,
+              enabled: t.enabled
+            };
           });
         }
 
@@ -218,8 +235,10 @@
           if (!m) return null;
           var d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]),
             Number(m[4]), Number(m[5]), 0, 0);
-          if (d.getFullYear() != Number(m[1]) || d.getMonth() != Number(m[2]) - 1 ||
-              d.getDate() != Number(m[3]) || d.getHours() != Number(m[4]) ||
+          if (d.getFullYear() != Number(m[1]) ||
+              d.getMonth() != Number(m[2]) - 1 ||
+              d.getDate() != Number(m[3]) ||
+              d.getHours() != Number(m[4]) ||
               d.getMinutes() != Number(m[5])) return null;
           return d.getTime();
         }
@@ -234,7 +253,8 @@
           allTypes().forEach(function (id) {
             t = getType(id);
             if (t.optional) {
-              optHtml += '<p><label><input type="checkbox" ' + (t.enabled ? 'checked ' : '') +
+              optHtml += '<p><label><input type="checkbox" ' +
+                (t.enabled ? 'checked ' : '') +
                 'onchange="setEnabled(\'' + id + '\', this.checked)"> Enable optional event ' +
                 nameOf(id) + '</label></p>';
             }
@@ -246,6 +266,7 @@
             t = active[i];
             last = data.last[t.id];
             next = typeof last == "number" ? last + t.hours * 3600000 : null;
+
             html += '<div class="item"><strong>' + nameOf(t.id) +
               '</strong> — every ' + t.hours + ' hours<br>';
             html += 'Last crossed off: ' +
@@ -257,10 +278,21 @@
             html += '<div class="confirm" id="confirm-' + t.id + '">';
             html += '<label>Recorded time:<br><input type="text" id="time-' + t.id +
               '" value="' + formatFullTime(now) + '" size="18"></label><br>';
-            html += '<button onclick="commit(\'' + t.id + '\')">Confirm and cross off</button> ';
-            html += '<button onclick="closeConfirm(\'' + t.id + '\')">Cancel</button>';
+            html += '<div class="timeControls">';
+            html += '<button type="button" onclick="adjustTime(\'' + t.id +
+              '\', -5)">−5 min</button>';
+            html += '<button type="button" onclick="adjustTime(\'' + t.id +
+              '\', 5)">+5 min</button>';
+            html += '<button type="button" onclick="resetTime(\'' + t.id +
+              '\')">Current time</button>';
+            html += '</div>';
+            html += '<button onclick="commit(\'' + t.id +
+              '\')">Confirm and cross off</button> ';
+            html += '<button onclick="closeConfirm(\'' + t.id +
+              '\')">Cancel</button>';
             html += '</div></div>';
           }
+
           document.getElementById("items").innerHTML = html;
           renderProjection(now, active);
         }
@@ -268,28 +300,33 @@
         function renderProjection(now, active) {
           var events = [];
           var i, t, last, due, interval, skip, n;
+
           for (i = 0; i < active.length; i++) {
             t = active[i];
             last = data.last[t.id];
             if (typeof last != "number") continue;
             interval = t.hours * 3600000;
             due = last + interval;
+
             if (due <= now) {
               events.push({ time: due, id: t.id, overdue: true });
               skip = Math.floor((now - due) / interval) + 1;
               due += skip * interval;
             }
+
             for (n = 0; n < 20 && due <= now + 10 * 3600000; n++) {
               events.push({ time: due, id: t.id, overdue: false });
               due += interval;
             }
           }
+
           events.sort(function (a, b) { return a.time - b.time; });
           var out = "";
           for (i = 0; i < events.length; i++) {
             out += (events[i].overdue ? "OVERDUE — " : "") +
               formatTime(events[i].time) + " — " + nameOf(events[i].id) + "<br>";
           }
+
           document.getElementById("projection").innerHTML =
             out || "No projected times yet. Cross off an event to start its schedule.";
         }
@@ -307,28 +344,47 @@
           var html = "";
           allTypes().forEach(function (id) {
             var t = getType(id);
-            html += '<div class="typeRow"><strong>' + nameOf(id) + '</strong> (ID ' + id + ')<br>';
-            html += '<label>Name: <input type="text" id="mname-' + id + '" value="' +
-              safeText(t.name) + '" size="12"></label><br>';
-            html += '<label>Every <input type="number" id="mhours-' + id + '" value="' + t.hours +
-              '" min="0.01" step="any" size="5"> hours</label><br>';
+            html += '<div class="typeRow"><strong>' + nameOf(id) +
+              '</strong> (ID ' + id + ')<br>';
+            html += '<label>Name: <input type="text" id="mname-' + id +
+              '" value="' + safeText(t.name) + '" size="12"></label><br>';
+            html += '<label>Every <input type="number" id="mhours-' + id +
+              '" value="' + t.hours + '" min="0.01" step="any" size="5"> hours</label><br>';
             html += '<label><input type="checkbox" id="mactive-' + id + '"' +
               (t.enabled ? ' checked' : '') + '> Active</label><br>';
             html += '<label><input type="checkbox" id="mopt-' + id + '"' +
-              (t.optional ? ' checked' : '') + '> Optional (on/off checkbox on main page)</label><br>';
+              (t.optional ? ' checked' : '') +
+              '> Optional (on/off checkbox on main page)</label><br>';
             html += '<button onclick="saveType(\'' + id + '\')">Save</button></div>';
           });
+
           var free = freeId();
           if (free) {
             html += '<div class="typeRow"><strong>Add event type</strong><br>';
             html += '<label>Name: <input type="text" id="newName" size="12"></label><br>';
-            html += '<label>Every <input type="number" id="newHours" value="6" min="0.01" step="any" size="5"> hours</label><br>';
+            html += '<label>Every <input type="number" id="newHours" value="6" min="0.01" ' +
+              'step="any" size="5"> hours</label><br>';
             html += '<label><input type="checkbox" id="newOpt"> Optional</label><br>';
             html += '<button onclick="addType()">Add as ' + free + '</button></div>';
           } else {
             html += '<p class="small">All 26 types (A to Z) are in use.</p>';
           }
           document.getElementById("managerBody").innerHTML = html;
+        }
+
+        function updateQuarterClock() {
+          var now = new Date();
+          now.setMinutes(Math.floor(now.getMinutes() / 15) * 15, 0, 0);
+
+          var clock = document.getElementById("quarterClock");
+          var text = formatFullTime(now.getTime());
+          if (clock && clock.textContent !== text) clock.textContent = text;
+
+          var current = new Date();
+          var minutesToNext = 15 - (current.getMinutes() % 15);
+          var delay = minutesToNext * 60000 -
+            current.getSeconds() * 1000 - current.getMilliseconds() + 250;
+          setTimeout(updateQuarterClock, delay);
         }
 
         window.toggleSidePanel = function () {
@@ -395,11 +451,27 @@
         };
 
         window.openConfirm = function (id) {
+          var input = document.getElementById("time-" + id);
+          input.value = formatFullTime(Date.now());
           document.getElementById("confirm-" + id).style.display = "block";
         };
 
         window.closeConfirm = function (id) {
           document.getElementById("confirm-" + id).style.display = "none";
+        };
+
+        window.adjustTime = function (id, minutes) {
+          var input = document.getElementById("time-" + id);
+          var time = parseTime(input.value);
+          if (time === null) {
+            alert("Enter a valid local time as YYYY-MM-DD HH:MM.");
+            return;
+          }
+          input.value = formatFullTime(time + minutes * 60000);
+        };
+
+        window.resetTime = function (id) {
+          document.getElementById("time-" + id).value = formatFullTime(Date.now());
         };
 
         function exportJSON() {
@@ -418,7 +490,8 @@
               throw new Error("QR encoder did not load. Check /qrcode.min.js.");
             }
             new QRCode(box, {
-              text: "data:application/json;charset=utf-8," + encodeURIComponent(exportJSON()),
+              text: "data:application/json;charset=utf-8," +
+                encodeURIComponent(exportJSON()),
               width: 220,
               height: 220,
               correctLevel: QRCode.CorrectLevel.L
@@ -433,7 +506,8 @@
           var status = document.getElementById("exportStatus");
           try {
             var link = document.getElementById("rawExportLink");
-            link.href = "data:application/json;charset=utf-8," + encodeURIComponent(exportJSON());
+            link.href = "data:application/json;charset=utf-8," +
+              encodeURIComponent(exportJSON());
             link.download = "ledger-export.json";
             status.innerHTML = "Use this link on a device that supports file downloads.";
           } catch (e) {
@@ -445,6 +519,7 @@
           var url = prompt("Enter the URL of the ledger export JSON:",
             location.protocol + "//" + location.host + "/data.json");
           if (!url) return;
+
           var xhr = new XMLHttpRequest();
           xhr.onreadystatechange = function () {
             if (xhr.readyState != 4) return;
@@ -454,6 +529,7 @@
             }
             try {
               var imported = JSON.parse(xhr.responseText);
+
               /* Accept the wrapped export format and direct ledger JSON. */
               if (imported && imported.key == KEY && typeof imported.value == "string") {
                 imported = JSON.parse(imported.value);
@@ -475,6 +551,7 @@
         load();
         render();
         renderManager();
+        updateQuarterClock();
       }());
     </script>
   </body>
