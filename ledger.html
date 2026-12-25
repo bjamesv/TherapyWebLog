@@ -1,481 +1,476 @@
 <!DOCTYPE html>
 <html>
-  <head>
-    <meta charset="utf-8">
-    <title>Event Ledger</title>
-    <style>
-      body { font-family: sans-serif; margin: 12px; font-size: 18px; }
-      button, input { font: inherit; padding: 6px; margin: 4px 0; }
-      .item { border: 1px solid #000; padding: 8px; margin: 10px 0; }
-      .confirm, .manager { display: none; margin-top: 8px; }
-      .small { font-size: 15px; }
-      .typeRow { border-top: 1px solid #999; padding: 8px 0; }
-      #sideTab {
-        position: fixed;
-        right: 0;
-        top: 35%;
-        z-index: 10;
-        padding: 8px 5px;
-        border: 1px solid #000;
-        background: #fff;
-      }
-      #sidePanel {
-        display: none;
-        position: fixed;
-        right: 0;
-        top: 20%;
-        z-index: 9;
-        width: 260px;
-        max-height: 70%;
-        overflow: auto;
-        padding: 10px;
-        border: 1px solid #000;
-        background: #fff;
-      }
-      #sidePanel button, #sidePanel a { display: block; margin: 8px 0; font: inherit; }
-      #qrBox { margin-top: 10px; }
-      #qrBox img, #qrBox canvas { max-width: 100%; height: auto; }
-    </style>
-    <script type="text/javascript" src="public/qrcode.min.js"></script>
-    </head>
-  <body>
-    <button id="sideTab" onclick="toggleSidePanel()">Export / Import</button>
-    <div id="sidePanel">
-      <button onclick="makeQRExport()">Show QR export</button>
-      <a id="rawExportLink" href="#" onclick="makeRawExport(); return false;">Raw JSON download</a>
-      <button onclick="importFromURL()">Import from URL</button>
-      <button onclick="toggleManager()">Manage event types</button>
-      <button onclick="toggleSidePanel()">Close</button>
-      <div id="manager" class="manager">
-        <p class="small">Leave a name blank to use the type's letter ID. Interval is in hours (more than 0, up to 8760). Up to 26 types (A to Z).</p>
-        <div id="managerBody"></div>
-        <div id="managerStatus" class="small"></div>
-      </div>
-      <div id="qrBox"></div>
-      <div id="exportStatus" class="small"></div>
+<head>
+  <meta charset="utf-8">
+  <title>Event Ledger</title>
+  <style>
+    body { font: 18px sans-serif; margin: 12px; }
+    button, input { font: inherit; padding: 6px; margin: 4px 0; }
+    .item, .typeRow { border: 1px solid #999; padding: 8px; margin: 10px 0; }
+    .confirm, .manager, #sidePanel { display: none; }
+    .small { font-size: 15px; }
+    .controls {
+      display: inline-flex;
+      gap: 6px;
+      flex-wrap: nowrap;
+      vertical-align: middle;
+    }
+    .controls button { margin: 4px 0; }
+    #quarterClock { font-family: monospace; }
+    #sideTab { position: fixed; right: 0; top: 35%; z-index: 2; background: white; }
+    #sidePanel {
+      position: fixed; right: 0; top: 20%; z-index: 1;
+      width: 260px; max-height: 70%; overflow: auto;
+      padding: 10px; border: 1px solid #000; background: white;
+    }
+    #sidePanel button, #sidePanel a { display: block; margin: 8px 0; }
+    #qrBox img, #qrBox canvas { max-width: 100%; height: auto; }
+  </style>
+  <script src="public/qrcode.min.js"></script>
+</head>
+<body>
+  <button id="sideTab" onclick="togglePanel()">Export / Import</button>
+  <div id="sidePanel">
+    <button onclick="makeQR()">Show QR export</button>
+    <a id="rawExport" href="#" onclick="makeRaw(); return false;">Raw JSON download</a>
+    <button onclick="importURL()">Import from URL</button>
+    <button onclick="toggleManager()">Manage event types</button>
+    <button onclick="togglePanel()">Close</button>
+    <div id="manager" class="manager">
+      <p class="small">Leave a name blank to use its letter ID. Interval: more than 0, up to 8760 hours. Up to 26 types.</p>
+      <div id="managerBody"></div>
+      <div id="managerStatus" class="small"></div>
     </div>
-    <h2>Event Ledger</h2>
-    <p class="small">Times use your device’s local time. Projection: next 10 hours.</p>
-    <div id="optional"></div>
-    <div id="items"></div>
-    <h3>Next 10 hours</h3>
-    <div id="projection"></div>
-    <script type="text/javascript">
-      (function () {
-        var KEY = "prs350-ledger-v1";
-        var COOKIE_MAX_LENGTH = 3800;
-        var IDS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
-        /* Seed values for the original types. Used only when config has no entry. */
-        var DEFAULTS = {
-          A: { hours: 4, optional: false },
-          B: { hours: 6, optional: false },
-          C: { hours: 6, optional: true }
-        };
-        /* Shape: { last: {id: ms}, config: {id: {name, hours, optional, enabled}} }.
-           Old fields (names, enabledC) are read as fallbacks in getType only. */
-        var data = { last: {}, config: {} };
+    <div id="qrBox"></div>
+    <div id="exportStatus" class="small"></div>
+  </div>
 
-        function normalize(d) {
-          d = d && typeof d == "object" ? d : {};
-          d.last = d.last && typeof d.last == "object" ? d.last : {};
-          d.config = d.config && typeof d.config == "object" ? d.config : {};
-          return d;
+  <h2>Event Ledger</h2>
+  <p class="small">Times use your device’s local time. Projection: next 10 hours.</p>
+  <p class="small">Current time (last 15-minute mark): <span id="quarterClock"></span></p>
+  <div id="optional"></div>
+  <div id="items"></div>
+  <h3>Next 10 hours</h3>
+  <div id="projection"></div>
+
+<script>
+(function () {
+  var KEY = "prs350-ledger-v1";
+  var MAX_COOKIE = 3800;
+  var IDS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("");
+  var DEFAULTS = {
+    A: { hours: 4, optional: false },
+    B: { hours: 6, optional: false },
+    C: { hours: 6, optional: true }
+  };
+  var data = { last: {}, config: {} };
+
+  function pad(n) { return n < 10 ? "0" + n : "" + n; }
+
+  function fullTime(ms) {
+    var d = new Date(ms);
+    return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" +
+      pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
+  }
+
+  function clockTime(ms) {
+    var d = new Date(ms);
+    return pad(d.getHours()) + ":" + pad(d.getMinutes());
+  }
+
+  function parseTime(s) {
+    var m = /^\s*(\d{4})-(\d{1,2})-(\d{1,2})\s+(\d{1,2}):(\d{2})\s*$/.exec(s);
+    if (!m) return null;
+    var d = new Date(+m[1], +m[2] - 1, +m[3], +m[4], +m[5], 0, 0);
+    if (d.getFullYear() != +m[1] || d.getMonth() != +m[2] - 1 ||
+        d.getDate() != +m[3] || d.getHours() != +m[4] ||
+        d.getMinutes() != +m[5]) return null;
+    return d.getTime();
+  }
+
+  function clean(s) {
+    return String(s == null ? "" : s).replace(/^\s+|\s+$/g, "");
+  }
+
+  function escapeHTML(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+
+  function validHours(n) {
+    return typeof n == "number" && isFinite(n) && n > 0 && n <= 8760;
+  }
+
+  function readCookie() {
+    var parts = document.cookie ? document.cookie.split(";") : [];
+    for (var i = 0; i < parts.length; i++) {
+      var p = parts[i].replace(/^\s+/, ""), at = p.indexOf("=");
+      if (at >= 0 && p.substring(0, at) == KEY) {
+        try { return decodeURIComponent(p.substring(at + 1)); }
+        catch (e) { return null; }
+      }
+    }
+    return null;
+  }
+
+  function save() {
+    var value = JSON.stringify(data);
+    var encoded = encodeURIComponent(value);
+    if ((KEY + "=" + encoded).length > MAX_COOKIE) {
+      alert("Could not save: cookie data is too large.");
+      return false;
+    }
+    var expires = new Date(Date.now() + 5 * 365 * 86400000);
+    document.cookie = KEY + "=" + encoded + "; expires=" +
+      expires.toUTCString() + "; path=/";
+    if (readCookie() !== value) {
+      alert("Could not save. Check browser cookie settings.");
+      return false;
+    }
+    return true;
+  }
+
+  function update(fn) {
+    var before = JSON.stringify(data);
+    fn();
+    if (!save()) data = JSON.parse(before);
+    refresh();
+  }
+
+  function load() {
+    try {
+      var saved = readCookie();
+      if (!saved) return;
+      var d = JSON.parse(saved);
+      if (!d || typeof d != "object") return;
+      data = {
+        last: d.last && typeof d.last == "object" ? d.last : {},
+        config: d.config && typeof d.config == "object" ? d.config : {},
+        names: d.names,
+        enabledC: d.enabledC
+      };
+    } catch (e) {}
+  }
+
+  function exists(id) { return !!DEFAULTS[id] || !!data.config[id]; }
+
+  function allTypes() {
+    return IDS.filter(exists);
+  }
+
+  function freeId() {
+    for (var i = 0; i < IDS.length; i++) if (!exists(IDS[i])) return IDS[i];
+    return null;
+  }
+
+  function getType(id) {
+    var base = DEFAULTS[id] || {}, c = data.config[id] || {};
+    var names = data.names || {};
+    return {
+      id: id,
+      name: typeof c.name == "string" ? c.name :
+        (typeof names[id] == "string" ? names[id] : ""),
+      hours: validHours(c.hours) ? c.hours : base.hours,
+      optional: typeof c.optional == "boolean" ? c.optional : !!base.optional,
+      enabled: typeof c.enabled == "boolean" ? c.enabled :
+        (id == "C" ? !!data.enabledC : true)
+    };
+  }
+
+  function nameOf(id) { return escapeHTML(getType(id).name || id); }
+
+  function setType(id, patch) {
+    update(function () {
+      var t = getType(id);
+      for (var k in patch) t[k] = patch[k];
+      data.config[id] = {
+        name: t.name, hours: t.hours,
+        optional: t.optional, enabled: t.enabled
+      };
+    });
+  }
+
+  function render() {
+    var now = Date.now(), active = [], optionalHTML = "", itemsHTML = "";
+    var types = allTypes();
+
+    for (var i = 0; i < types.length; i++) {
+      var t = getType(types[i]);
+      if (t.optional) {
+        optionalHTML += '<p><label><input type="checkbox" ' +
+          (t.enabled ? "checked " : "") +
+          'onchange="setEnabled(\'' + t.id + '\',this.checked)"> Enable optional event ' +
+          nameOf(t.id) + "</label></p>";
+      }
+      if (t.enabled) active.push(t);
+    }
+    document.getElementById("optional").innerHTML = optionalHTML;
+
+    for (i = 0; i < active.length; i++) {
+      t = active[i];
+      var last = data.last[t.id];
+      var due = typeof last == "number" ? last + t.hours * 3600000 : null;
+      itemsHTML += '<div class="item"><strong>' + nameOf(t.id) +
+        "</strong> — every " + t.hours + " hours<br>" +
+        "Last crossed off: " + (typeof last == "number" ? clockTime(last) : "Not recorded") +
+        "<br>Next due: " + (due !== null ? clockTime(due) :
+          "Not scheduled — cross off to start") + "<br>" +
+        '<button onclick="openConfirm(\'' + t.id + '\')">Cross off ' +
+        nameOf(t.id) + "</button>" +
+        '<div class="confirm" id="confirm-' + t.id + '">' +
+        '<label>Recorded time:<br><input id="time-' + t.id +
+        '" type="text" size="18" value="' + fullTime(now) + '"></label> ' +
+        '<span class="controls">' +
+        '<button type="button" onclick="adjustTime(\'' + t.id + '\',-5)">−5 min</button>' +
+        '<button type="button" onclick="adjustTime(\'' + t.id + '\',5)">+5 min</button>' +
+        '<button type="button" onclick="resetTime(\'' + t.id + '\')">Current time</button>' +
+        "</span><br>" +
+        '<button onclick="commit(\'' + t.id + '\')">Confirm and cross off</button> ' +
+        '<button onclick="closeConfirm(\'' + t.id + '\')">Cancel</button></div></div>';
+    }
+
+    document.getElementById("items").innerHTML = itemsHTML;
+    renderProjection(now, active);
+  }
+
+  function renderProjection(now, active) {
+    var events = [];
+    for (var i = 0; i < active.length; i++) {
+      var t = active[i], last = data.last[t.id];
+      if (typeof last != "number") continue;
+
+      var interval = t.hours * 3600000, due = last + interval;
+      if (due <= now) {
+        events.push({ time: due, id: t.id, overdue: true });
+        due += (Math.floor((now - due) / interval) + 1) * interval;
+      }
+      for (var n = 0; n < 20 && due <= now + 10 * 3600000; n++, due += interval) {
+        events.push({ time: due, id: t.id, overdue: false });
+      }
+    }
+
+    events.sort(function (a, b) { return a.time - b.time; });
+    var out = "";
+    for (var j = 0; j < events.length; j++) {
+      out += (events[j].overdue ? "OVERDUE — " : "") +
+        clockTime(events[j].time) + " — " + nameOf(events[j].id) + "<br>";
+    }
+    document.getElementById("projection").innerHTML = out ||
+      "No projected times yet. Cross off an event to start its schedule.";
+  }
+
+  function renderManager() {
+    var html = "";
+    allTypes().forEach(function (id) {
+      var t = getType(id);
+      html += '<div class="typeRow"><strong>' + nameOf(id) + "</strong> (ID " + id + ")<br>" +
+        '<label>Name: <input id="mname-' + id + '" size="12" value="' +
+        escapeHTML(t.name) + '"></label><br>' +
+        '<label>Every <input id="mhours-' + id + '" type="number" min="0.01" step="any" value="' +
+        t.hours + '"> hours</label><br>' +
+        '<label><input id="mactive-' + id + '" type="checkbox"' +
+        (t.enabled ? " checked" : "") + '> Active</label><br>' +
+        '<label><input id="mopt-' + id + '" type="checkbox"' +
+        (t.optional ? " checked" : "") + '> Optional</label><br>' +
+        '<button onclick="saveType(\'' + id + '\')">Save</button></div>';
+    });
+
+    var free = freeId();
+    if (free) {
+      html += '<div class="typeRow"><strong>Add event type</strong><br>' +
+        '<label>Name: <input id="newName" size="12"></label><br>' +
+        '<label>Every <input id="newHours" type="number" min="0.01" step="any" value="6"> hours</label><br>' +
+        '<label><input id="newOpt" type="checkbox"> Optional</label><br>' +
+        '<button onclick="addType()">Add as ' + free + "</button></div>";
+    } else {
+      html += '<p class="small">All 26 types are in use.</p>';
+    }
+    document.getElementById("managerBody").innerHTML = html;
+  }
+
+  function refresh() {
+    render();
+    renderManager();
+  }
+
+  function updateClock() {
+    var now = new Date();
+    now.setMinutes(Math.floor(now.getMinutes() / 15) * 15, 0, 0);
+    var text = fullTime(now.getTime());
+    var clock = document.getElementById("quarterClock");
+    if (clock.textContent != text) clock.textContent = text;
+
+    var current = new Date();
+    var delay = (15 - current.getMinutes() % 15) * 60000 -
+      current.getSeconds() * 1000 - current.getMilliseconds() + 250;
+    setTimeout(updateClock, delay);
+  }
+
+  window.togglePanel = function () {
+    var p = document.getElementById("sidePanel");
+    p.style.display = p.style.display == "block" ? "none" : "block";
+  };
+
+  window.toggleManager = function () {
+    var p = document.getElementById("manager");
+    p.style.display = p.style.display == "block" ? "none" : "block";
+    if (p.style.display == "block") {
+      renderManager();
+      document.getElementById("managerStatus").innerHTML = "";
+    }
+  };
+
+  window.openConfirm = function (id) {
+    document.getElementById("time-" + id).value = fullTime(Date.now());
+    document.getElementById("confirm-" + id).style.display = "block";
+  };
+
+  window.closeConfirm = function (id) {
+    document.getElementById("confirm-" + id).style.display = "none";
+  };
+
+  window.adjustTime = function (id, minutes) {
+    var input = document.getElementById("time-" + id);
+    var time = parseTime(input.value);
+    if (time === null) {
+      alert("Enter a valid local time as YYYY-MM-DD HH:MM.");
+      return;
+    }
+    input.value = fullTime(time + minutes * 60000);
+  };
+
+  window.resetTime = function (id) {
+    document.getElementById("time-" + id).value = fullTime(Date.now());
+  };
+
+  window.commit = function (id) {
+    var time = parseTime(document.getElementById("time-" + id).value);
+    if (time === null) {
+      alert("Enter a valid local time as YYYY-MM-DD HH:MM.");
+      return;
+    }
+    update(function () { data.last[id] = time; });
+  };
+
+  window.setEnabled = function (id, enabled) {
+    setType(id, { enabled: !!enabled });
+  };
+
+  window.saveType = function (id) {
+    var hours = Number(document.getElementById("mhours-" + id).value);
+    if (!validHours(hours)) {
+      document.getElementById("managerStatus").innerHTML =
+        "Interval must be above 0 and up to 8760 hours.";
+      return;
+    }
+    setType(id, {
+      name: clean(document.getElementById("mname-" + id).value),
+      hours: hours,
+      optional: document.getElementById("mopt-" + id).checked,
+      enabled: document.getElementById("mactive-" + id).checked
+    });
+    document.getElementById("managerStatus").innerHTML = "Saved.";
+  };
+
+  window.addType = function () {
+    var id = freeId();
+    var hours = Number(document.getElementById("newHours").value);
+    if (!id) {
+      document.getElementById("managerStatus").innerHTML = "All 26 types are in use.";
+      return;
+    }
+    if (!validHours(hours)) {
+      document.getElementById("managerStatus").innerHTML =
+        "Interval must be above 0 and up to 8760 hours.";
+      return;
+    }
+    setType(id, {
+      name: clean(document.getElementById("newName").value),
+      hours: hours,
+      optional: document.getElementById("newOpt").checked,
+      enabled: true
+    });
+    document.getElementById("managerStatus").innerHTML = "Added type " + id + ".";
+  };
+
+  function exportJSON() {
+    var value = readCookie();
+    if (value === null) throw new Error("No saved ledger data was found.");
+    return JSON.stringify({ key: KEY, value: value });
+  }
+
+  window.makeQR = function () {
+    var box = document.getElementById("qrBox");
+    var status = document.getElementById("exportStatus");
+    box.innerHTML = "";
+    status.innerHTML = "";
+    try {
+      if (typeof QRCode == "undefined") throw new Error("QR encoder did not load.");
+      new QRCode(box, {
+        text: "data:application/json;charset=utf-8," + encodeURIComponent(exportJSON()),
+        width: 220, height: 220, correctLevel: QRCode.CorrectLevel.L
+      });
+      status.innerHTML = "Scan with another device. Data URL support varies.";
+    } catch (e) {
+      status.innerHTML = escapeHTML(e.message || "Could not create QR export.");
+    }
+  };
+
+  window.makeRaw = function () {
+    try {
+      document.getElementById("rawExport").href =
+        "data:application/json;charset=utf-8," + encodeURIComponent(exportJSON());
+      document.getElementById("rawExport").download = "ledger-export.json";
+      document.getElementById("exportStatus").innerHTML =
+        "Use this link on a device that supports downloads.";
+    } catch (e) {
+      document.getElementById("exportStatus").innerHTML =
+        escapeHTML(e.message || "Could not create export.");
+    }
+  };
+
+  window.importURL = function () {
+    var url = prompt("Enter the URL of the ledger export JSON:",
+      location.protocol + "//" + location.host + "/data.json");
+    if (!url) return;
+
+    var xhr = new XMLHttpRequest();
+    xhr.onreadystatechange = function () {
+      if (xhr.readyState != 4) return;
+      if (xhr.status < 200 || xhr.status >= 300) {
+        alert("Import failed. HTTP status: " + xhr.status);
+        return;
+      }
+      try {
+        var imported = JSON.parse(xhr.responseText);
+        if (imported && imported.key == KEY && typeof imported.value == "string") {
+          imported = JSON.parse(imported.value);
         }
-
-        function readCookie() {
-          var parts = document.cookie ? document.cookie.split(";") : [];
-          var i, part, eq;
-          for (i = 0; i < parts.length; i++) {
-            part = parts[i].replace(/^\s+/, "");
-            eq = part.indexOf("=");
-            if (eq < 0 || part.substring(0, eq) != KEY) continue;
-            try {
-              return decodeURIComponent(part.substring(eq + 1));
-            } catch (e) {
-              return null;
-            }
-          }
-          return null;
+        if (!imported || typeof imported != "object" ||
+            (!imported.last && !imported.config && !imported.names)) {
+          throw new Error("The file does not contain valid ledger data.");
         }
+        update(function () {
+          data.last = imported.last && typeof imported.last == "object" ? imported.last : {};
+          data.config = imported.config && typeof imported.config == "object" ?
+            imported.config : {};
+          data.names = imported.names;
+          data.enabledC = imported.enabledC;
+        });
+        alert("Ledger imported.");
+      } catch (e) {
+        alert("Import failed: " + (e.message || "Invalid JSON."));
+      }
+    };
+    xhr.open("GET", url, true);
+    xhr.send(null);
+  };
 
-        function writeCookie(value) {
-          var encoded = encodeURIComponent(value);
-          if ((KEY + "=" + encoded).length > COOKIE_MAX_LENGTH) {
-            throw new Error("Cookie data is too large to save.");
-          }
-          var expires = new Date(Date.now() + 5 * 365 * 24 * 60 * 60 * 1000);
-          document.cookie = KEY + "=" + encoded +
-            "; expires=" + expires.toUTCString() + "; path=/";
-          if (readCookie() !== value) {
-            throw new Error("Cookie could not be saved. Check browser cookie settings.");
-          }
-        }
-
-        function save() {
-          try {
-            writeCookie(JSON.stringify(data));
-            return true;
-          } catch (e) {
-            alert("Could not save: " + (e.message || "cookie error"));
-            return false;
-          }
-        }
-
-        /* Applies a change, saves it, and rolls back if the save fails. */
-        function update(fn) {
-          var snapshot = JSON.stringify(data);
-          fn();
-          if (!save()) data = JSON.parse(snapshot);
-          refreshAll();
-        }
-
-        function load() {
-          try {
-            var saved = readCookie();
-            if (saved) data = normalize(JSON.parse(saved));
-          } catch (e) {}
-        }
-
-        function validHours(h) {
-          return typeof h == "number" && isFinite(h) && h > 0 && h <= 8760;
-        }
-
-        function trimmed(s) {
-          return String(s == null ? "" : s).replace(/^\s+|\s+$/g, "");
-        }
-
-        function readHours(s) {
-          var h = Number(trimmed(s));
-          return validHours(h) ? h : null;
-        }
-
-        function safeText(s) {
-          return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;")
-            .replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-        }
-
-        function typeExists(id) {
-          return !!DEFAULTS[id] || !!data.config[id];
-        }
-
-        function allTypes() {
-          return IDS.filter(typeExists);
-        }
-
-        function freeId() {
-          for (var i = 0; i < IDS.length; i++) {
-            if (!typeExists(IDS[i])) return IDS[i];
-          }
-          return null;
-        }
-
-        /* Merges saved config, then old fields, then seed defaults. Nothing is rewritten on load. */
-        function getType(id) {
-          var base = DEFAULTS[id] || {};
-          var c = data.config[id] || {};
-          var oldNames = data.names || {};
-          var enabled = typeof c.enabled == "boolean" ? c.enabled :
-            (id == "C" ? !!data.enabledC : true);
-          return {
-            id: id,
-            name: typeof c.name == "string" ? c.name : (typeof oldNames[id] == "string" ? oldNames[id] : ""),
-            hours: validHours(c.hours) ? c.hours : base.hours,
-            optional: typeof c.optional == "boolean" ? c.optional : !!base.optional,
-            enabled: enabled
-          };
-        }
-
-        /* Single write path for any type change. Stores every field, so the type is fully saved. */
-        function setType(id, patch) {
-          update(function () {
-            var t = getType(id), k;
-            for (k in patch) t[k] = patch[k];
-            data.config[id] = { name: t.name, hours: t.hours, optional: t.optional, enabled: t.enabled };
-          });
-        }
-
-        function nameOf(id) {
-          return safeText(getType(id).name || id);
-        }
-
-        function pad(n) {
-          return n < 10 ? "0" + n : "" + n;
-        }
-
-        function formatTime(ms) {
-          var d = new Date(ms);
-          return pad(d.getHours()) + ":" + pad(d.getMinutes());
-        }
-
-        function formatFullTime(ms) {
-          var d = new Date(ms);
-          return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" +
-            pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
-        }
-
-        function parseTime(s) {
-          var m = /^\s*(\d{4})-(\d{1,2})-(\d{1,2})\s+(\d{1,2}):(\d{2})\s*$/.exec(s);
-          if (!m) return null;
-          var d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]),
-            Number(m[4]), Number(m[5]), 0, 0);
-          if (d.getFullYear() != Number(m[1]) || d.getMonth() != Number(m[2]) - 1 ||
-              d.getDate() != Number(m[3]) || d.getHours() != Number(m[4]) ||
-              d.getMinutes() != Number(m[5])) return null;
-          return d.getTime();
-        }
-
-        function render() {
-          var now = Date.now();
-          var active = [];
-          var optHtml = "";
-          var html = "";
-          var i, t, last, next;
-
-          allTypes().forEach(function (id) {
-            t = getType(id);
-            if (t.optional) {
-              optHtml += '<p><label><input type="checkbox" ' + (t.enabled ? 'checked ' : '') +
-                'onchange="setEnabled(\'' + id + '\', this.checked)"> Enable optional event ' +
-                nameOf(id) + '</label></p>';
-            }
-            if (t.enabled) active.push(t);
-          });
-          document.getElementById("optional").innerHTML = optHtml;
-
-          for (i = 0; i < active.length; i++) {
-            t = active[i];
-            last = data.last[t.id];
-            next = typeof last == "number" ? last + t.hours * 3600000 : null;
-            html += '<div class="item"><strong>' + nameOf(t.id) +
-              '</strong> — every ' + t.hours + ' hours<br>';
-            html += 'Last crossed off: ' +
-              (typeof last == "number" ? formatTime(last) : "Not recorded") + '<br>';
-            html += 'Next due: ' +
-              (next !== null ? formatTime(next) : "Not scheduled — cross off to start") + '<br>';
-            html += '<button onclick="openConfirm(\'' + t.id + '\')">Cross off ' +
-              nameOf(t.id) + '</button>';
-            html += '<div class="confirm" id="confirm-' + t.id + '">';
-            html += '<label>Recorded time:<br><input type="text" id="time-' + t.id +
-              '" value="' + formatFullTime(now) + '" size="18"></label><br>';
-            html += '<button onclick="commit(\'' + t.id + '\')">Confirm and cross off</button> ';
-            html += '<button onclick="closeConfirm(\'' + t.id + '\')">Cancel</button>';
-            html += '</div></div>';
-          }
-          document.getElementById("items").innerHTML = html;
-          renderProjection(now, active);
-        }
-
-        function renderProjection(now, active) {
-          var events = [];
-          var i, t, last, due, interval, skip, n;
-          for (i = 0; i < active.length; i++) {
-            t = active[i];
-            last = data.last[t.id];
-            if (typeof last != "number") continue;
-            interval = t.hours * 3600000;
-            due = last + interval;
-            if (due <= now) {
-              events.push({ time: due, id: t.id, overdue: true });
-              skip = Math.floor((now - due) / interval) + 1;
-              due += skip * interval;
-            }
-            for (n = 0; n < 20 && due <= now + 10 * 3600000; n++) {
-              events.push({ time: due, id: t.id, overdue: false });
-              due += interval;
-            }
-          }
-          events.sort(function (a, b) { return a.time - b.time; });
-          var out = "";
-          for (i = 0; i < events.length; i++) {
-            out += (events[i].overdue ? "OVERDUE — " : "") +
-              formatTime(events[i].time) + " — " + nameOf(events[i].id) + "<br>";
-          }
-          document.getElementById("projection").innerHTML =
-            out || "No projected times yet. Cross off an event to start its schedule.";
-        }
-
-        function setStatus(msg) {
-          document.getElementById("managerStatus").innerHTML = safeText(msg);
-        }
-
-        function refreshAll() {
-          render();
-          renderManager();
-        }
-
-        function renderManager() {
-          var html = "";
-          allTypes().forEach(function (id) {
-            var t = getType(id);
-            html += '<div class="typeRow"><strong>' + nameOf(id) + '</strong> (ID ' + id + ')<br>';
-            html += '<label>Name: <input type="text" id="mname-' + id + '" value="' +
-              safeText(t.name) + '" size="12"></label><br>';
-            html += '<label>Every <input type="number" id="mhours-' + id + '" value="' + t.hours +
-              '" min="0.01" step="any" size="5"> hours</label><br>';
-            html += '<label><input type="checkbox" id="mactive-' + id + '"' +
-              (t.enabled ? ' checked' : '') + '> Active</label><br>';
-            html += '<label><input type="checkbox" id="mopt-' + id + '"' +
-              (t.optional ? ' checked' : '') + '> Optional (on/off checkbox on main page)</label><br>';
-            html += '<button onclick="saveType(\'' + id + '\')">Save</button></div>';
-          });
-          var free = freeId();
-          if (free) {
-            html += '<div class="typeRow"><strong>Add event type</strong><br>';
-            html += '<label>Name: <input type="text" id="newName" size="12"></label><br>';
-            html += '<label>Every <input type="number" id="newHours" value="6" min="0.01" step="any" size="5"> hours</label><br>';
-            html += '<label><input type="checkbox" id="newOpt"> Optional</label><br>';
-            html += '<button onclick="addType()">Add as ' + free + '</button></div>';
-          } else {
-            html += '<p class="small">All 26 types (A to Z) are in use.</p>';
-          }
-          document.getElementById("managerBody").innerHTML = html;
-        }
-
-        window.toggleSidePanel = function () {
-          var panel = document.getElementById("sidePanel");
-          panel.style.display = panel.style.display == "block" ? "none" : "block";
-        };
-
-        window.toggleManager = function () {
-          var panel = document.getElementById("manager");
-          var open = panel.style.display != "block";
-          panel.style.display = open ? "block" : "none";
-          if (open) {
-            renderManager();
-            setStatus("");
-          }
-        };
-
-        window.saveType = function (id) {
-          var hours = readHours(document.getElementById("mhours-" + id).value);
-          if (hours === null) {
-            setStatus("Interval must be a number of hours above 0 and up to 8760.");
-            return;
-          }
-          setType(id, {
-            name: trimmed(document.getElementById("mname-" + id).value),
-            hours: hours,
-            optional: document.getElementById("mopt-" + id).checked,
-            enabled: document.getElementById("mactive-" + id).checked
-          });
-          setStatus("Saved.");
-        };
-
-        window.addType = function () {
-          var id = freeId();
-          var hours = readHours(document.getElementById("newHours").value);
-          if (!id) {
-            setStatus("All 26 types are in use.");
-            return;
-          }
-          if (hours === null) {
-            setStatus("Interval must be a number of hours above 0 and up to 8760.");
-            return;
-          }
-          setType(id, {
-            name: trimmed(document.getElementById("newName").value),
-            hours: hours,
-            optional: document.getElementById("newOpt").checked,
-            enabled: true
-          });
-          setStatus("Added type " + id + ".");
-        };
-
-        window.setEnabled = function (id, value) {
-          setType(id, { enabled: !!value });
-        };
-
-        window.commit = function (id) {
-          var time = parseTime(document.getElementById("time-" + id).value);
-          if (time === null) {
-            alert("Enter a valid local time as YYYY-MM-DD HH:MM.");
-            return;
-          }
-          update(function () { data.last[id] = time; });
-        };
-
-        window.openConfirm = function (id) {
-          document.getElementById("confirm-" + id).style.display = "block";
-        };
-
-        window.closeConfirm = function (id) {
-          document.getElementById("confirm-" + id).style.display = "none";
-        };
-
-        function exportJSON() {
-          var value = readCookie();
-          if (value === null) throw new Error("No saved ledger cookie was found.");
-          return JSON.stringify({ key: KEY, value: value });
-        }
-
-        window.makeQRExport = function () {
-          var box = document.getElementById("qrBox");
-          var status = document.getElementById("exportStatus");
-          box.innerHTML = "";
-          status.innerHTML = "";
-          try {
-            if (typeof QRCode == "undefined") {
-              throw new Error("QR encoder did not load. Check /qrcode.min.js.");
-            }
-            new QRCode(box, {
-              text: "data:application/json;charset=utf-8," + encodeURIComponent(exportJSON()),
-              width: 220,
-              height: 220,
-              correctLevel: QRCode.CorrectLevel.L
-            });
-            status.innerHTML = "Scan with another device. Scanner handling of data URLs varies.";
-          } catch (e) {
-            status.innerHTML = safeText(e.message || "Could not create QR export.");
-          }
-        };
-
-        window.makeRawExport = function () {
-          var status = document.getElementById("exportStatus");
-          try {
-            var link = document.getElementById("rawExportLink");
-            link.href = "data:application/json;charset=utf-8," + encodeURIComponent(exportJSON());
-            link.download = "ledger-export.json";
-            status.innerHTML = "Use this link on a device that supports file downloads.";
-          } catch (e) {
-            status.innerHTML = safeText(e.message || "Could not create export.");
-          }
-        };
-
-        window.importFromURL = function () {
-          var url = prompt("Enter the URL of the ledger export JSON:",
-            location.protocol + "//" + location.host + "/data.json");
-          if (!url) return;
-          var xhr = new XMLHttpRequest();
-          xhr.onreadystatechange = function () {
-            if (xhr.readyState != 4) return;
-            if (xhr.status < 200 || xhr.status >= 300) {
-              alert("Import failed. HTTP status: " + xhr.status);
-              return;
-            }
-            try {
-              var imported = JSON.parse(xhr.responseText);
-              /* Accept the wrapped export format and direct ledger JSON. */
-              if (imported && imported.key == KEY && typeof imported.value == "string") {
-                imported = JSON.parse(imported.value);
-              }
-              if (!imported || typeof imported != "object" ||
-                  (!imported.last && !imported.config && !imported.names)) {
-                throw new Error("The file does not contain valid ledger data.");
-              }
-              update(function () { data = normalize(imported); });
-              alert("Ledger imported.");
-            } catch (e) {
-              alert("Import failed: " + (e.message || "Invalid JSON."));
-            }
-          };
-          xhr.open("GET", url, true);
-          xhr.send(null);
-        };
-
-        load();
-        render();
-        renderManager();
-      }());
-    </script>
-  </body>
+  load();
+  render();
+  renderManager();
+  updateClock();
+}());
+</script>
+</body>
 </html>
