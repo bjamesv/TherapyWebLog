@@ -64,6 +64,7 @@
     C: { hours: 6, optional: true }
   };
   var data = { last: {}, config: {} };
+  var clockTimer = null;
 
   function pad(n) { return n < 10 ? "0" + n : "" + n; }
 
@@ -153,10 +154,7 @@
   }
 
   function exists(id) { return !!DEFAULTS[id] || !!data.config[id]; }
-
-  function allTypes() {
-    return IDS.filter(exists);
-  }
+  function allTypes() { return IDS.filter(exists); }
 
   function freeId() {
     for (var i = 0; i < IDS.length; i++) if (!exists(IDS[i])) return IDS[i];
@@ -294,6 +292,8 @@
   }
 
   function updateClock() {
+    if (clockTimer !== null) clearTimeout(clockTimer);
+
     var now = new Date();
     now.setMinutes(Math.floor(now.getMinutes() / 15) * 15, 0, 0);
     var text = fullTime(now.getTime());
@@ -303,7 +303,7 @@
     var current = new Date();
     var delay = (15 - current.getMinutes() % 15) * 60000 -
       current.getSeconds() * 1000 - current.getMilliseconds() + 250;
-    setTimeout(updateClock, delay);
+    clockTimer = setTimeout(updateClock, delay);
   }
 
   window.togglePanel = function () {
@@ -470,6 +470,8 @@
   render();
   renderManager();
   updateClock();
+  window.onfocus = updateClock;
+  document.onclick = updateClock;
 }());
 </script>
 </body>
