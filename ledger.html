@@ -1,34 +1,68 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <meta charset="utf-8">
-  <title>Event Ledger</title>
-  <style>
-    body { font: 18px sans-serif; margin: 12px; }
-    button, input { font: inherit; padding: 6px; margin: 4px 0; }
-    .item, .typeRow { border: 1px solid #999; padding: 8px; margin: 10px 0; }
-    .confirm, .manager, #sidePanel { display: none; }
-    .small { font-size: 15px; }
-    .controls {
-      display: inline-flex;
-      gap: 6px;
-      flex-wrap: nowrap;
-      vertical-align: middle;
-    }
-    .controls button { margin: 4px 0; }
-    #sideTab { position: fixed; right: 0; top: 35%; z-index: 2; background: white; }
-    #sidePanel {
-      position: fixed; right: 0; top: 20%; z-index: 1;
-      width: 260px; max-height: 70%; overflow: auto;
-      padding: 10px; border: 1px solid #000; background: white;
-    }
-    #sidePanel button, #sidePanel a { display: block; margin: 8px 0; }
-    #qrBox img, #qrBox canvas { max-width: 100%; height: auto; }
-  </style>
-  <script src="public/qrcode.min.js"></script>
+<meta charset="utf-8">
+<title>Event Ledger</title>
+<style>
+body { font: 18px sans-serif; margin: 12px; }
+button, input { font: inherit; padding: 6px; margin: 4px 0; }
+.item, .typeRow { border: 1px solid #999; padding: 8px; margin: 10px 0; }
+.confirm, .manager, #sidePanel { display: none; }
+.small { font-size: 15px; }
+.controls {
+  display: inline-flex;
+  gap: 6px;
+  flex-wrap: nowrap;
+  vertical-align: middle;
+}
+.controls button { margin: 4px 0; }
+#sideWrap {
+  position: fixed;
+  top: 0;
+  right: 0;
+  z-index: 2;
+  width: 260px;
+  max-width: 100%;
+}
+#sideTab {
+  display: block;
+  box-sizing: border-box;
+  width: 48px;
+  height: 48px;
+  margin: 0 0 0 auto;
+  padding: 0 8px;
+  border: 1px solid #777;
+  border-radius: 0;
+  background: #fff;
+  color: #000;
+  font-family: sans-serif;
+  font-size: 30px;
+  font-weight: normal;
+  line-height: 46px;
+  text-align: left;
+  -webkit-appearance: none;
+  appearance: none;
+}
+#sidePanel {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  box-sizing: border-box;
+  width: 100%;
+  max-height: calc(100vh - 3.5em);
+  overflow: auto;
+  padding: 10px;
+  border: 1px solid #000;
+  background: white;
+}
+#sidePanel button, #sidePanel a { display: block; margin: 8px 0; }
+#qrBox img, #qrBox canvas { max-width: 100%; height: auto; }
+</style>
+<script src="public/qrcode.min.js"></script>
 </head>
 <body>
-  <button id="sideTab" onclick="togglePanel()">Export / Import</button>
+<div id="sideWrap">
+  <button id="sideTab" onclick="togglePanel()">≡</button>
   <div id="sidePanel">
     <button onclick="makeQR()">Show QR export</button>
     <a id="rawExport" href="#" onclick="makeRaw(); return false;">Raw JSON download</a>
@@ -43,13 +77,14 @@
     <div id="qrBox"></div>
     <div id="exportStatus" class="small"></div>
   </div>
+</div>
 
-  <h2>Event Ledger</h2>
-  <p class="small">Times use your device’s local time. Projection: next 10 hours.</p>
-  <div id="optional"></div>
-  <div id="items"></div>
-  <h3>Next 10 hours</h3>
-  <div id="projection"></div>
+<h2>Event Ledger</h2>
+<p class="small">Times use your device’s local time. Projection: next 10 hours.</p>
+<div id="optional"></div>
+<div id="items"></div>
+<h3>Next 10 hours</h3>
+<div id="projection"></div>
 
 <script>
 (function () {
@@ -154,7 +189,9 @@
   function allTypes() { return IDS.filter(exists); }
 
   function freeId() {
-    for (var i = 0; i < IDS.length; i++) if (!exists(IDS[i])) return IDS[i];
+    for (var i = 0; i < IDS.length; i++) {
+      if (!exists(IDS[i])) return IDS[i];
+    }
     return null;
   }
 
@@ -179,8 +216,10 @@
       var t = getType(id);
       for (var k in patch) t[k] = patch[k];
       data.config[id] = {
-        name: t.name, hours: t.hours,
-        optional: t.optional, enabled: t.enabled
+        name: t.name,
+        hours: t.hours,
+        optional: t.optional,
+        enabled: t.enabled
       };
     });
   }
@@ -199,17 +238,20 @@
       }
       if (t.enabled) active.push(t);
     }
+
     document.getElementById("optional").innerHTML = optionalHTML;
 
     for (i = 0; i < active.length; i++) {
       t = active[i];
       var last = data.last[t.id];
       var due = typeof last == "number" ? last + t.hours * 3600000 : null;
+
       itemsHTML += '<div class="item"><strong>' + nameOf(t.id) +
         "</strong> — every " + t.hours + " hours<br>" +
-        "Last crossed off: " + (typeof last == "number" ? clockTime(last) : "Not recorded") +
+        "Last crossed off: " +
+        (typeof last == "number" ? clockTime(last) : "Not recorded") +
         "<br>Next due: " + (due !== null ? clockTime(due) :
-          "Not scheduled — cross off to start") + "<br>" +
+        "Not scheduled — cross off to start") + "<br>" +
         '<button onclick="openConfirm(\'' + t.id + '\')">Cross off ' +
         nameOf(t.id) + "</button>" +
         '<div class="confirm" id="confirm-' + t.id + '">' +
@@ -230,6 +272,7 @@
 
   function renderProjection(now, active) {
     var events = [];
+
     for (var i = 0; i < active.length; i++) {
       var t = active[i], last = data.last[t.id];
       if (typeof last != "number") continue;
@@ -239,30 +282,35 @@
         events.push({ time: due, id: t.id, overdue: true });
         due += (Math.floor((now - due) / interval) + 1) * interval;
       }
+
       for (var n = 0; n < 20 && due <= now + 10 * 3600000; n++, due += interval) {
         events.push({ time: due, id: t.id, overdue: false });
       }
     }
 
     events.sort(function (a, b) { return a.time - b.time; });
+
     var out = "";
     for (var j = 0; j < events.length; j++) {
       out += (events[j].overdue ? "OVERDUE — " : "") +
         clockTime(events[j].time) + " — " + nameOf(events[j].id) + "<br>";
     }
+
     document.getElementById("projection").innerHTML = out ||
       "No projected times yet. Cross off an event to start its schedule.";
   }
 
   function renderManager() {
     var html = "";
+
     allTypes().forEach(function (id) {
       var t = getType(id);
       html += '<div class="typeRow"><strong>' + nameOf(id) + "</strong> (ID " + id + ")<br>" +
         '<label>Name: <input id="mname-' + id + '" size="12" value="' +
         escapeHTML(t.name) + '"></label><br>' +
-        '<label>Every <input id="mhours-' + id + '" type="number" min="0.01" step="any" value="' +
-        t.hours + '"> hours</label><br>' +
+        '<label>Every <input id="mhours-' + id +
+        '" type="number" min="0.01" step="any" value="' + t.hours +
+        '"> hours</label><br>' +
         '<label><input id="mactive-' + id + '" type="checkbox"' +
         (t.enabled ? " checked" : "") + '> Active</label><br>' +
         '<label><input id="mopt-' + id + '" type="checkbox"' +
@@ -280,6 +328,7 @@
     } else {
       html += '<p class="small">All 26 types are in use.</p>';
     }
+
     document.getElementById("managerBody").innerHTML = html;
   }
 
@@ -357,6 +406,7 @@
   window.addType = function () {
     var id = freeId();
     var hours = Number(document.getElementById("newHours").value);
+
     if (!id) {
       document.getElementById("managerStatus").innerHTML = "All 26 types are in use.";
       return;
@@ -366,6 +416,7 @@
         "Interval must be above 0 and up to 8760 hours.";
       return;
     }
+
     setType(id, {
       name: clean(document.getElementById("newName").value),
       hours: hours,
@@ -386,11 +437,14 @@
     var status = document.getElementById("exportStatus");
     box.innerHTML = "";
     status.innerHTML = "";
+
     try {
       if (typeof QRCode == "undefined") throw new Error("QR encoder did not load.");
       new QRCode(box, {
         text: "data:application/json;charset=utf-8," + encodeURIComponent(exportJSON()),
-        width: 220, height: 220, correctLevel: QRCode.CorrectLevel.L
+        width: 220,
+        height: 220,
+        correctLevel: QRCode.CorrectLevel.L
       });
       status.innerHTML = "Scan with another device. Data URL support varies.";
     } catch (e) {
@@ -423,6 +477,7 @@
         alert("Import failed. HTTP status: " + xhr.status);
         return;
       }
+
       try {
         var imported = JSON.parse(xhr.responseText);
         if (imported && imported.key == KEY && typeof imported.value == "string") {
@@ -432,8 +487,10 @@
             (!imported.last && !imported.config && !imported.names)) {
           throw new Error("The file does not contain valid ledger data.");
         }
+
         update(function () {
-          data.last = imported.last && typeof imported.last == "object" ? imported.last : {};
+          data.last = imported.last && typeof imported.last == "object" ?
+            imported.last : {};
           data.config = imported.config && typeof imported.config == "object" ?
             imported.config : {};
           data.names = imported.names;
@@ -444,6 +501,7 @@
         alert("Import failed: " + (e.message || "Invalid JSON."));
       }
     };
+
     xhr.open("GET", url, true);
     xhr.send(null);
   };
