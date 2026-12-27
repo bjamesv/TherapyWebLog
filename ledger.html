@@ -16,7 +16,6 @@
       vertical-align: middle;
     }
     .controls button { margin: 4px 0; }
-    #quarterClock { font-family: monospace; }
     #sideTab { position: fixed; right: 0; top: 35%; z-index: 2; background: white; }
     #sidePanel {
       position: fixed; right: 0; top: 20%; z-index: 1;
@@ -47,7 +46,6 @@
 
   <h2>Event Ledger</h2>
   <p class="small">Times use your device’s local time. Projection: next 10 hours.</p>
-  <p class="small">Current time (last 15-minute mark): <span id="quarterClock"></span></p>
   <div id="optional"></div>
   <div id="items"></div>
   <h3>Next 10 hours</h3>
@@ -64,7 +62,6 @@
     C: { hours: 6, optional: true }
   };
   var data = { last: {}, config: {} };
-  var clockTimer = null;
 
   function pad(n) { return n < 10 ? "0" + n : "" + n; }
 
@@ -291,21 +288,6 @@
     renderManager();
   }
 
-  function updateClock() {
-    if (clockTimer !== null) clearTimeout(clockTimer);
-
-    var now = new Date();
-    now.setMinutes(Math.floor(now.getMinutes() / 15) * 15, 0, 0);
-    var text = fullTime(now.getTime());
-    var clock = document.getElementById("quarterClock");
-    if (clock.textContent != text) clock.textContent = text;
-
-    var current = new Date();
-    var delay = (15 - current.getMinutes() % 15) * 60000 -
-      current.getSeconds() * 1000 - current.getMilliseconds() + 250;
-    clockTimer = setTimeout(updateClock, delay);
-  }
-
   window.togglePanel = function () {
     var p = document.getElementById("sidePanel");
     p.style.display = p.style.display == "block" ? "none" : "block";
@@ -469,9 +451,6 @@
   load();
   render();
   renderManager();
-  updateClock();
-  window.onfocus = updateClock;
-  document.onclick = updateClock;
 }());
 </script>
 </body>
